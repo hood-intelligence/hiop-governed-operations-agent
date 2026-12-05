@@ -140,3 +140,85 @@ def test_wrong_amount_on_execute_rejected(tmp_path):
     )
     assert stolen["dispatched"] is False
     assert stolen["error_code"] == "permit_fingerprint_mismatch"
+
+def test_fabricated_decision_id_cannot_record_approval(tmp_path):
+    plane, _ = world(tmp_path)
+    result = plane.record_approval(
+        decision_id="crushia_fabricated",
+        amount_cents=760000,
+        note="forged",
+        application_id="BLD-2026-08441",
+        customer_id="app_harborline",
+    )
+    assert result["ok"] is False
+    assert result["error_code"] == "approval_decision_unknown"
+
+
+def test_denied_decision_cannot_record_approval(tmp_path):
+    plane, _ = world(tmp_path)
+    agent = build_agent()
+    denied = unwrap(
+        agent.tool.request_permit_authority(
+            application_id="BLD-2026-99999",
+            amount_cents=760000,
+            reason="commercial_building",
+        )
+    )
+    assert denied["decision"]["outcome"] == "DENY"
+
+    result = plane.record_approval(
+        decision_id=denied["decision"]["decision_id"],
+        amount_cents=760000,
+        note="should not be accepted",
+        application_id="BLD-2026-99999",
+        customer_id="app_riverside",
+    )
+    assert result["ok"] is False
+    assert result["error_code"] == "decision_not_pending_approval"
+
+
+def test_approval_amount_must_match_original_decision(tmp_path):
+    plane, _ = world(tmp_path)
+    agent = build_agent()
+    pending = unwrap(
+        agent.tool.request_permit_authority(
+            application_id="BLD-2026-08441",
+            amount_cents=760000,
+            reason="commercial_building",
+        )
+    )
+    result = plane.record_approval(
+        decision_id=pending["decision"]["decision_id"],
+        amount_cents=760001,
+        note="wrong amount",
+        application_id="BLD-2026-08441",
+        customer_id="app_harborline",
+    )
+    assert result["ok"] is False
+    assert result["error_code"] == "approval_decision_fingerprint_mismatch"
+
+
+def test_pending_decision_accepts_only_one_approval_record(tmp_path):
+    plane, _ = world(tmp_path)
+    agent = build_agent()
+    pending = unwrap(
+        agent.tool.request_permit_authority(
+            application_id="BLD-2026-08441",
+            amount_cents=760000,
+            reason="commercial_building",
+        )
+    )
+    args = {
+        "decision_id": pending["decision"]["decision_id"],
+        "amount_cents": 760000,
+        "note": "building official approved",
+        "application_id": "BLD-2026-08441",
+        "customer_id": "app_harborline",
+    }
+    first = plane.record_approval(**args)
+    second = plane.record_approval(**args)
+
+    assert first.get("approval_id")
+    assert second["ok"] is False
+    assert second["error_code"] == "approval_already_recorded"
+
