@@ -222,3 +222,23 @@ def test_pending_decision_accepts_only_one_approval_record(tmp_path):
     assert second["ok"] is False
     assert second["error_code"] == "approval_already_recorded"
 
+def test_approval_application_must_match_original_decision(tmp_path):
+    plane, _ = world(tmp_path)
+    agent = build_agent()
+    pending = unwrap(
+        agent.tool.request_permit_authority(
+            application_id="BLD-2026-08441",
+            amount_cents=760000,
+            reason="commercial_building",
+        )
+    )
+    result = plane.record_approval(
+        decision_id=pending["decision"]["decision_id"],
+        amount_cents=760000,
+        note="wrong application",
+        application_id="SGN-2026-01102",
+        customer_id="app_harborline",
+    )
+    assert result["ok"] is False
+    assert result["error_code"] == "approval_decision_fingerprint_mismatch"
+
