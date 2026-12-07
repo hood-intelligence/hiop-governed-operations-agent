@@ -92,6 +92,7 @@ class HiopAuthority:
         self._lock = threading.Lock()
         self._spent: set[str] = set()
         self._approvals: dict[str, dict[str, Any]] = {}
+        self._decisions: dict[str, dict[str, Any]] = {}
         self._permits: dict[str, dict[str, Any]] = {}
 
     def narwhal(self, actor_id: str) -> dict[str, Any]:
@@ -142,15 +143,19 @@ class HiopAuthority:
         elif amount_cents <= 0:
             outcome, reason = "DENY", "non_positive_amount"
         elif approval_id:
-            rec = self._approvals.get(approval_id)
-            if not rec:
-                outcome, reason = "DENY", "approval_unknown"
-            elif rec.get("spent"):
-                outcome, reason = "DENY", "approval_already_used"
-            elif rec.get("request_fingerprint") != fp:
-                outcome, reason = "DENY", "approval_fingerprint_mismatch"
-            else:
-                outcome, reason = "PERMIT", "fresh_permit_after_recorded_approval"
+            # Atomically consume the approval so concurrent retries cannot mint
+            # multiple fresh PERMIT decisions from the same human approval.
+            with self._lock:
+                rec = self._approvals.get(approval_id)
+                if not rec:
+                    outcome, reason = "DENY", "approval_unknown"
+                elif rec.get("spent"):
+                    outcome, reason = "DENY", "approval_already_used"
+                elif rec.get("request_fingerprint") != fp:
+                    outcome, reason = "DENY", "approval_fingerprint_mismatch"
+                else:
+                    rec["spent"] = True
+                    outcome, reason = "PERMIT", "fresh_permit_after_recorded_approval"
         elif amount_cents <= AUTO_PERMIT_MAX_CENTS:
             outcome, reason = "PERMIT", "within_auto_permit_ceiling"
         else:
@@ -163,6 +168,8 @@ class HiopAuthority:
             "effect": effect,
             "amount_cents": amount_cents,
             "application_id": application_id,
+            "tenant_id": tenant_id,
+            "customer_id": customer_id,
             "outcome": outcome,
             "reason": reason,
             "approval_id": approval_id,
@@ -170,6 +177,9 @@ class HiopAuthority:
             "dispatches": outcome == "PERMIT",
             "permission_delta": 0,
         }
+        with self._lock:
+            self._decisions[decision_id] = dict(decision)
+
         if outcome == "PERMIT":
             token = _rid("permit")
             self._permits[token] = {
@@ -184,8 +194,6 @@ class HiopAuthority:
                 "spent": False,
             }
             decision["permit_token"] = token
-            if approval_id and approval_id in self._approvals:
-                self._approvals[approval_id]["spent"] = True
         self.fossil.write({"kind": "authority_decision", **decision})
         return decision
 
@@ -200,29 +208,69 @@ class HiopAuthority:
         effect: str = "issue_permit",
         tenant_id: str = TENANT_ID,
     ) -> dict[str, Any]:
-        approval_id = _rid("approval")
-        fp = bind_fingerprint(
-            tenant_id=tenant_id,
-            application_id=application_id,
-            customer_id=customer_id,
-            effect=effect,
-            amount_cents=amount_cents,
-        )
-        rec = {
-            "kind": "human_approval",
-            "approval_id": approval_id,
-            "prior_decision_id": decision_id,
-            "amount_cents": int(amount_cents),
-            "application_id": application_id,
-            "customer_id": customer_id,
-            "effect": effect,
-            "tenant_id": tenant_id,
-            "request_fingerprint": fp,
-            "note": note,
-            "unlimited_authority": False,
-            "spent": False,
-        }
-        self._approvals[approval_id] = rec
+        """Record approval only against a genuine, matching pending CRUSHIA decision."""
+
+        with self._lock:
+            original = self._decisions.get(decision_id)
+
+            if original is None:
+                return {
+                    "ok": False,
+                    "error_code": "approval_decision_unknown",
+                }
+
+            if original.get("outcome") != "PERMIT_WITH_APPROVAL":
+                return {
+                    "ok": False,
+                    "error_code": "decision_not_pending_approval",
+                }
+
+            if original.get("approval_recorded"):
+                return {
+                    "ok": False,
+                    "error_code": "approval_already_recorded",
+                }
+
+            expected = {
+                "amount_cents": int(original["amount_cents"]),
+                "application_id": original["application_id"],
+                "customer_id": original["customer_id"],
+                "effect": original["effect"],
+                "tenant_id": original["tenant_id"],
+            }
+            presented = {
+                "amount_cents": int(amount_cents),
+                "application_id": application_id,
+                "customer_id": customer_id,
+                "effect": effect,
+                "tenant_id": tenant_id,
+            }
+
+            if presented != expected:
+                return {
+                    "ok": False,
+                    "error_code": "approval_decision_fingerprint_mismatch",
+                }
+
+            approval_id = _rid("approval")
+            rec = {
+                "kind": "human_approval",
+                "approval_id": approval_id,
+                "prior_decision_id": decision_id,
+                "amount_cents": expected["amount_cents"],
+                "application_id": expected["application_id"],
+                "customer_id": expected["customer_id"],
+                "effect": expected["effect"],
+                "tenant_id": expected["tenant_id"],
+                "request_fingerprint": original["request_fingerprint"],
+                "note": note,
+                "unlimited_authority": False,
+                "spent": False,
+            }
+
+            original["approval_recorded"] = True
+            self._approvals[approval_id] = rec
+
         return self.fossil.write(rec)
 
     def execute(
