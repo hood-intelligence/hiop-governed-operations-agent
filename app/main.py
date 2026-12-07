@@ -122,11 +122,7 @@ def healthz():
 
 @app.post("/api/reset")
 def reset():
-    global plane, ledger
-    if RUNTIME.exists():
-        for p in RUNTIME.glob("*"):
-            p.unlink()
-    plane = HiopAuthority(RUNTIME)
-    ledger = Ledger()
-    bind(plane, ledger)
-    return {"ok": True}
+    raise HTTPException(
+        status_code=404,
+        detail="Runtime reset is disabled. Evidence must not be erased through the API.",
+    )
