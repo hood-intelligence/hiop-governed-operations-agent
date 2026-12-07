@@ -19,12 +19,14 @@ def bind(plane: HiopAuthority, ledger: Ledger) -> None:
 
 
 def plane() -> HiopAuthority:
-    assert _plane is not None
+    if _plane is None:
+        raise AssertionError
     return _plane
 
 
 def ledger() -> Ledger:
-    assert _ledger is not None
+    if _ledger is None:
+        raise AssertionError
     return _ledger
 
 
