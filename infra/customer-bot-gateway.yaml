@@ -1,0 +1,83 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: HIOP nonproduction customer bot registry and least-privilege task permissions.
+Parameters:
+  TaskRoleName:
+    Type: String
+    Description: Existing IAM task role used by the HIOP AWS service.
+  BedrockModelArn:
+    Type: String
+    Description: Exact approved Bedrock foundation model or inference profile ARN.
+  CognitoIssuer:
+    Type: String
+    Description: Cognito user-pool issuer URL.
+  CognitoAppClientId:
+    Type: String
+    Description: Cognito app client ID for customer access tokens.
+Resources:
+  CustomerBotRegistry:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: hiop-customer-bots-nonprod
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: tenant_id
+          AttributeType: S
+        - AttributeName: bot_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: tenant_id
+          KeyType: HASH
+        - AttributeName: bot_id
+          KeyType: RANGE
+      SSESpecification:
+        SSEEnabled: true
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      DeletionProtectionEnabled: true
+      Tags:
+        - Key: Application
+          Value: HIOP
+        - Key: Environment
+          Value: nonprod
+  CustomerBotTaskPolicy:
+    Type: AWS::IAM::Policy
+    Properties:
+      PolicyName: HIOP-CustomerBotGateway-NonProd
+      Roles:
+        - !Ref TaskRoleName
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: BotRegistryTenantRecords
+            Effect: Allow
+            Action:
+              - dynamodb:GetItem
+              - dynamodb:PutItem
+              - dynamodb:Query
+              - dynamodb:DeleteItem
+              - dynamodb:UpdateItem
+            Resource: !GetAtt CustomerBotRegistry.Arn
+          - Sid: CustomerBotSecrets
+            Effect: Allow
+            Action:
+              - secretsmanager:CreateSecret
+              - secretsmanager:GetSecretValue
+              - secretsmanager:DeleteSecret
+            Resource: !Sub 'arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:hiop/customer-bots/*'
+          - Sid: InvokeApprovedBedrockModel
+            Effect: Allow
+            Action:
+              - bedrock:InvokeModel
+              - bedrock:InvokeModelWithResponseStream
+            Resource: !Ref BedrockModelArn
+Outputs:
+  BotRegistryTableName:
+    Value: !Ref CustomerBotRegistry
+  CognitoIssuer:
+    Value: !Ref CognitoIssuer
+  CognitoAppClientId:
+    Value: !Ref CognitoAppClientId
+  RequiredEnvironment:
+    Value: !Sub 'AWS_REGION=${AWS::Region};HIOP_BOT_REGISTRY_TABLE=${CustomerBotRegistry};HIOP_COGNITO_ISSUER=${CognitoIssuer};HIOP_COGNITO_APP_CLIENT_ID=${CognitoAppClientId};HIOP_COGNITO_TENANT_CLAIM=custom:tenant_id'
