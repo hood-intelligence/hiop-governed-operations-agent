@@ -52,3 +52,15 @@ def test_unknown_capability_fails_closed():
     }
     with pytest.raises(PermissionError, match="capability_not_registered"):
         gateway.invoke_read("tenant-a", "bot-1", "read:admin", {})
+
+
+def test_read_capability_path_traversal_rejected():
+    gateway = BotGateway.__new__(BotGateway)
+    gateway.get = lambda tenant_id, bot_id: {
+        "tenant_id": tenant_id,
+        "bot_id": bot_id,
+        "capabilities": ["read:../admin"],
+        "secret_arn": "arn:secret",
+    }
+    with pytest.raises(PermissionError, match="invalid_bot_capability_name"):
+        gateway.invoke_read("tenant-a", "bot-1", "read:../admin", {})
