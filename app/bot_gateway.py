@@ -47,6 +47,21 @@ class BotGateway:
         self.secrets = boto3.client("secretsmanager", region_name=self.region)
         self.dynamodb = boto3.resource("dynamodb", region_name=self.region)
         self.table = self.dynamodb.Table(self.table_name) if self.table_name else None
+        self.egress_proxy = os.getenv("HIOP_BOT_EGRESS_PROXY", "").strip()
+
+    def _outbound_proxy(self) -> str:
+        """Require a controlled HTTPS egress proxy for all customer-controlled destinations.
+
+        The proxy must resolve destinations itself and deny loopback, private, link-local,
+        multicast, reserved, and cloud metadata ranges on every connection. Direct egress
+        is deliberately disabled to prevent DNS-rebinding/SSRF bypasses.
+        """
+        if not self.egress_proxy:
+            raise RuntimeError("HIOP_BOT_EGRESS_PROXY is not configured; customer bot egress is disabled")
+        parsed = urlparse(self.egress_proxy)
+        if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
+            raise RuntimeError("HIOP_BOT_EGRESS_PROXY must be an HTTPS proxy URL without embedded credentials")
+        return self.egress_proxy
 
     def _table(self):
         if self.table is None:
@@ -129,6 +144,8 @@ class BotGateway:
                 headers={"Authorization": f"Bearer {secret}", "X-HIOP-Connection-Test": "true"},
                 timeout=8.0,
                 follow_redirects=False,
+                proxy=self._outbound_proxy(),
+                trust_env=False,
             )
             ok = 200 <= response.status_code < 300
             state = "connected" if ok else "unhealthy"
@@ -162,6 +179,8 @@ class BotGateway:
             headers={"Authorization": f"Bearer {secret}", "X-HIOP-Tenant": tenant_id},
             timeout=20.0,
             follow_redirects=False,
+            proxy=self._outbound_proxy(),
+            trust_env=False,
         )
         response.raise_for_status()
         return {"bot_id": bot_id, "capability": capability, "result": response.json()}
