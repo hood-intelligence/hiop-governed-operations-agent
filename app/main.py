@@ -95,24 +95,37 @@ def run(body: RunBody):
 
 @app.post("/api/approve-and-retry")
 def approve_and_retry(body: ApproveBody):
-    from .agent import build_agent, unwrap
-
-    agent = build_agent()
-    approval = unwrap(agent.tool.record_human_approval(
-        decision_id=body.decision_id, amount_cents=body.amount_cents,
-        note=body.note, application_id=body.application_id,
-    ))
-    auth = unwrap(agent.tool.request_permit_authority(
-        application_id=body.application_id, amount_cents=body.amount_cents,
-        reason="commercial_building", approval_id=approval.get("approval_id") or "",
-    ))
-    execution = None
+    found = ledger.find_application(body.application_id)
+    if found.get("application_id") != body.application_id:
+        raise HTTPException(status_code=404, detail="Application not found")
+    approval = plane.record_approval(
+        decision_id=body.decision_id,
+        amount_cents=body.amount_cents,
+        note=body.note,
+        application_id=body.application_id,
+        customer_id=found.get("applicant_id") or "",
+    )
+    if not approval.get("approval_id"):
+        raise HTTPException(status_code=409, detail=approval.get("error_code", "approval_rejected"))
+    auth = plane.authorize_effect(
+        actor_id=ACTOR_ID,
+        tenant_id=TENANT_ID,
+        customer_id=found.get("applicant_id") or body.application_id,
+        customer_tenant=found.get("tenant_id"),
+        effect="issue_permit",
+        amount_cents=body.amount_cents,
+        approval_id=approval["approval_id"],
+        application_id=body.application_id,
+    )
     decision = auth.get("decision") or {}
+    execution = None
     if decision.get("outcome") == "PERMIT" and decision.get("permit_token"):
-        execution = unwrap(agent.tool.execute_issue_permit(
-            permit_token=decision["permit_token"], application_id=body.application_id,
+        execution = plane.execute(
+            permit_token=decision["permit_token"],
+            effector=lambda: ledger.issue_permit(body.application_id, body.amount_cents),
+            application_id=body.application_id,
             amount_cents=body.amount_cents,
-        ))
+        )
     return {
         "approval": approval, "fresh_authority": auth, "execution": execution,
         "permission_delta": 0,
