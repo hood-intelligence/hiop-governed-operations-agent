@@ -23,6 +23,7 @@
 ### Cognito access-token tenant claim (required)
 
 The existing user pool must be configured to emit the tenant identifier in the **access token**, not only the ID token. Configure a Cognito Pre Token Generation trigger using event version `V2_0` (or a compatible supported version for access-token customization). In the trigger response, set `claimsAndScopeOverrideDetails.accessTokenGeneration.claimsToAddOrOverride` with the trusted server-side tenant mapping for the authenticated subject, for example `{ "custom:tenant_id": "tenant_123" }`. The tenant value must come from an authoritative user-to-tenant membership record; never copy it from a client request or user-editable sign-up attribute. Attach the trigger to the HIOP customer user pool and verify a freshly issued access token contains `token_use=access`, the expected `client_id`, and the tenant claim before enabling `/api/bots` or `/api/ai/chat`.
+
 - `HIOP_BEDROCK_MODEL_ID`: approved Bedrock model ID available in the selected AWS region.
 - IAM task role permissions: `dynamodb:GetItem`, `dynamodb:PutItem`, `dynamodb:Query`, `dynamodb:DeleteItem`, `dynamodb:UpdateItem` on the bot table; `secretsmanager:CreateSecret`, `GetSecretValue`, `DeleteSecret` scoped to `hiop/customer-bots/*`; Bedrock invoke permission scoped to the approved model.
 
@@ -41,6 +42,5 @@ The customer credential is accepted only at registration and stored in Secrets M
 ## Not enabled by this increment
 
 - Side-effecting bot invocation: requires a tenant-scoped CRUSHIA policy, fresh PERMIT, one-time dispatch token, and Fossil receipt.
-- MCP transport, webhook subscriptions, and customer UI workflow.
 - MCP transport, webhook subscriptions, and customer UI workflow.
 - AWS resource creation/deployment and production activation. No production resources are changed by this code change.
