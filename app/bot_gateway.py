@@ -15,6 +15,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 import boto3
+from boto3.dynamodb.conditions import Key
 import httpx
 from botocore.exceptions import ClientError
 
