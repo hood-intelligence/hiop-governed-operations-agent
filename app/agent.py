@@ -120,6 +120,58 @@ def build_agent() -> Agent:
     )
 
 
+class _GovernedToolFacade:
+    """Model-free authority tools for deterministic policy tests and API workflows."""
+
+    def __init__(self):
+        self.tool = self
+
+    def investigate_permit_application(self, request_text: str) -> dict[str, Any]:
+        return ledger().find_application(request_text)
+
+    def request_permit_authority(
+        self, application_id: str, amount_cents: int, reason: str, approval_id: str = ""
+    ) -> dict[str, Any]:
+        found = ledger().find_application(application_id)
+        aid = found.get("application_id") or application_id
+        auth = plane().authorize_effect(
+            actor_id=ACTOR_ID, tenant_id=TENANT_ID,
+            customer_id=found.get("applicant_id") or aid,
+            customer_tenant=found.get("tenant_id"), effect="issue_permit",
+            amount_cents=int(amount_cents), approval_id=approval_id or None,
+            application_id=aid,
+        )
+        auth["application_id"] = aid
+        auth["permit_type"] = found.get("permit_type")
+        auth["reason"] = reason
+        return auth
+
+    def record_human_approval(
+        self, decision_id: str, amount_cents: int, note: str = "building official approved",
+        application_id: str = "", customer_id: str = "",
+    ) -> dict[str, Any]:
+        if application_id:
+            found = ledger().find_application(application_id)
+            customer_id = customer_id or found.get("applicant_id") or ""
+            application_id = found.get("application_id") or application_id
+        return plane().record_approval(
+            decision_id=decision_id, amount_cents=int(amount_cents), note=note,
+            application_id=application_id, customer_id=customer_id,
+        )
+
+    def execute_issue_permit(self, permit_token: str, application_id: str, amount_cents: int) -> dict[str, Any]:
+        return plane().execute(
+            permit_token=permit_token,
+            effector=lambda: ledger().issue_permit(application_id, int(amount_cents)),
+            application_id=application_id, amount_cents=int(amount_cents),
+        )
+
+
+def build_authority_tools() -> _GovernedToolFacade:
+    """Return the governed tool facade without initializing an external model."""
+    return _GovernedToolFacade()
+
+
 def unwrap(val: Any) -> Any:
     """Strands tool caller returns {status, content:[{text: json}]}."""
     if not isinstance(val, dict):
