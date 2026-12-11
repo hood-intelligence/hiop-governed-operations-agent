@@ -64,3 +64,18 @@ def test_read_capability_path_traversal_rejected():
     }
     with pytest.raises(PermissionError, match="invalid_bot_capability_name"):
         gateway.invoke_read("tenant-a", "bot-1", "read:../admin", {})
+
+
+def test_customer_bot_egress_fails_closed_without_controlled_proxy(monkeypatch):
+    monkeypatch.delenv("HIOP_BOT_EGRESS_PROXY", raising=False)
+    gateway = BotGateway.__new__(BotGateway)
+    gateway.egress_proxy = ""
+    with pytest.raises(RuntimeError, match="HIOP_BOT_EGRESS_PROXY is not configured"):
+        gateway._outbound_proxy()
+
+
+def test_customer_bot_egress_requires_https_proxy():
+    gateway = BotGateway.__new__(BotGateway)
+    gateway.egress_proxy = "http://proxy.internal:8080"
+    with pytest.raises(RuntimeError, match="must be an HTTPS proxy"):
+        gateway._outbound_proxy()
