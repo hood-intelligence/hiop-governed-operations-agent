@@ -5,7 +5,7 @@ from typing import Any
 
 from strands import Agent, tool
 
-from .demo_model import DemoOpsModel
+from .model_factory import build_model
 from .hiop_adapter import ACTOR_ID, TENANT_ID, HiopAuthority
 from .ledger import Ledger
 
@@ -107,7 +107,7 @@ PERMIT_WITH_APPROVAL means stop. DENY means stop. You cannot increase your own a
 
 def build_agent() -> Agent:
     return Agent(
-        model=DemoOpsModel(),
+        model=build_model(),
         system_prompt=SYSTEM,
         tools=[
             investigate_permit_application,
