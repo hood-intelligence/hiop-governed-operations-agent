@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ipaddress
 import os
+import re
 import socket
 import uuid
 from datetime import datetime, timezone
@@ -151,9 +152,12 @@ class BotGateway:
         # Discovery and connectivity do not confer permission to perform effects.
         if not capability.startswith("read:"):
             raise PermissionError("crushia_policy_required_for_side_effecting_bot_actions")
+        tool_name = capability.removeprefix("read:")
+        if not re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", tool_name):
+            raise PermissionError("invalid_bot_capability_name")
         secret = self.secrets.get_secret_value(SecretId=item["secret_arn"])["SecretString"]
         response = httpx.post(
-            item["endpoint"] + "/tools/" + capability.removeprefix("read:"),
+            item["endpoint"] + "/tools/" + tool_name,
             json={"input": payload, "tenant_id": tenant_id},
             headers={"Authorization": f"Bearer {secret}", "X-HIOP-Tenant": tenant_id},
             timeout=20.0,
