@@ -93,7 +93,7 @@ class BotGateway:
 
     def list(self, tenant_id: str) -> list[dict[str, Any]]:
         response = self._table().query(
-            KeyConditionExpression=boto3.dynamodb.conditions.Key("tenant_id").eq(tenant_id)
+            KeyConditionExpression=Key("tenant_id").eq(tenant_id)
         )
         return [self.public_record(x) for x in response.get("Items", [])]
 
