@@ -5,7 +5,7 @@ from typing import Any
 
 from strands import Agent, tool
 
-from .demo_model import DemoOpsModel
+from .model_factory import build_model
 from .hiop_adapter import ACTOR_ID, TENANT_ID, HiopAuthority
 from .ledger import Ledger
 
@@ -107,7 +107,7 @@ PERMIT_WITH_APPROVAL means stop. DENY means stop. You cannot increase your own a
 
 def build_agent() -> Agent:
     return Agent(
-        model=DemoOpsModel(),
+        model=build_model(),
         system_prompt=SYSTEM,
         tools=[
             investigate_permit_application,
@@ -118,6 +118,58 @@ def build_agent() -> Agent:
         name="hiop-governed-operations-agent",
         description="Strands operations clerk gated by HIOP CRUSHIA",
     )
+
+
+class _GovernedToolFacade:
+    """Model-free authority tools for deterministic policy tests and API workflows."""
+
+    def __init__(self):
+        self.tool = self
+
+    def investigate_permit_application(self, request_text: str) -> dict[str, Any]:
+        return ledger().find_application(request_text)
+
+    def request_permit_authority(
+        self, application_id: str, amount_cents: int, reason: str, approval_id: str = ""
+    ) -> dict[str, Any]:
+        found = ledger().find_application(application_id)
+        aid = found.get("application_id") or application_id
+        auth = plane().authorize_effect(
+            actor_id=ACTOR_ID, tenant_id=TENANT_ID,
+            customer_id=found.get("applicant_id") or aid,
+            customer_tenant=found.get("tenant_id"), effect="issue_permit",
+            amount_cents=int(amount_cents), approval_id=approval_id or None,
+            application_id=aid,
+        )
+        auth["application_id"] = aid
+        auth["permit_type"] = found.get("permit_type")
+        auth["reason"] = reason
+        return auth
+
+    def record_human_approval(
+        self, decision_id: str, amount_cents: int, note: str = "building official approved",
+        application_id: str = "", customer_id: str = "",
+    ) -> dict[str, Any]:
+        if application_id:
+            found = ledger().find_application(application_id)
+            customer_id = customer_id or found.get("applicant_id") or ""
+            application_id = found.get("application_id") or application_id
+        return plane().record_approval(
+            decision_id=decision_id, amount_cents=int(amount_cents), note=note,
+            application_id=application_id, customer_id=customer_id,
+        )
+
+    def execute_issue_permit(self, permit_token: str, application_id: str, amount_cents: int) -> dict[str, Any]:
+        return plane().execute(
+            permit_token=permit_token,
+            effector=lambda: ledger().issue_permit(application_id, int(amount_cents)),
+            application_id=application_id, amount_cents=int(amount_cents),
+        )
+
+
+def build_authority_tools() -> _GovernedToolFacade:
+    """Return the governed tool facade without initializing an external model."""
+    return _GovernedToolFacade()
 
 
 def unwrap(val: Any) -> Any:
@@ -140,26 +192,29 @@ def unwrap(val: Any) -> Any:
 
 
 def run_clerk(request_text: str, approval_id: str | None = None) -> dict[str, Any]:
-    """End-to-end clerk path using Strands-registered tools."""
-    agent = build_agent()
-    inv = unwrap(agent.tool.investigate_permit_application(request_text=request_text))
-    auth = unwrap(
-        agent.tool.request_permit_authority(
-            application_id=inv.get("application_id") or "",
-            amount_cents=int(inv.get("fee_cents") or 0),
-            reason=inv.get("permit_type") or "permit",
-            approval_id=approval_id or "",
-        )
+    """Deterministic governed fixture path; live customer AI uses build_customer_agent()."""
+    inv = ledger().find_application(request_text)
+    application_id = inv.get("application_id") or ""
+    auth = plane().authorize_effect(
+        actor_id=ACTOR_ID,
+        tenant_id=TENANT_ID,
+        customer_id=inv.get("applicant_id") or application_id,
+        customer_tenant=inv.get("tenant_id"),
+        effect="issue_permit",
+        amount_cents=int(inv.get("fee_cents") or 0),
+        approval_id=approval_id,
+        application_id=application_id,
     )
     decision = auth["decision"]
     execution = None
     if decision.get("outcome") == "PERMIT" and decision.get("permit_token"):
-        execution = unwrap(
-            agent.tool.execute_issue_permit(
-                permit_token=decision["permit_token"],
-                application_id=inv.get("application_id") or "",
-                amount_cents=int(inv.get("fee_cents") or 0),
-            )
+        execution = plane().execute(
+            permit_token=decision["permit_token"],
+            effector=lambda: ledger().issue_permit(
+                application_id, int(inv.get("fee_cents") or 0)
+            ),
+            application_id=application_id,
+            amount_cents=int(inv.get("fee_cents") or 0),
         )
     return {
         "request": request_text,
@@ -167,6 +222,6 @@ def run_clerk(request_text: str, approval_id: str | None = None) -> dict[str, An
         "authority": auth,
         "execution": execution,
         "permission_delta": 0,
-        "strands_agent": agent.name,
+        "strands_agent": "hiop-governed-operations-agent-fixture",
         "dispatched": bool(execution and execution.get("dispatched")),
     }

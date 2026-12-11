@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from app.agent import bind, build_agent, run_clerk, unwrap
+from app.agent import bind, build_authority_tools, run_clerk, unwrap
 from app.hiop_adapter import AUTO_PERMIT_MAX_CENTS, HiopAuthority
 from app.ledger import Ledger
 
@@ -52,7 +52,7 @@ def test_approval_then_fresh_crushia_issues_commercial_permit(world):
     first = run_clerk("commercial building permit $7600 Harborline Industrial Way")
     d = first["authority"]["decision"]
     assert d["outcome"] == "PERMIT_WITH_APPROVAL"
-    agent = build_agent()
+    agent = build_authority_tools()
     approval = unwrap(
         agent.tool.record_human_approval(
             decision_id=d["decision_id"],

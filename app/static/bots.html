@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hood AI · Connected Bots</title>
+<style>
+:root{color-scheme:dark;--bg:#071018;--panel:#101e29;--line:#294252;--ink:#edf7fc;--muted:#9bb1bf;--blue:#59c8f5}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Segoe UI,system-ui,sans-serif}
+header{padding:28px max(22px,calc((100vw - 1100px)/2));border-bottom:1px solid var(--line)}
+main{max-width:1100px;margin:24px auto;padding:0 22px;display:grid;grid-template-columns:1fr 1fr;gap:18px}
+section{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px}
+h1{margin:4px 0;font-size:27px}h2{font-size:14px;letter-spacing:.12em;color:var(--blue);margin:0 0 14px}
+p,.hint{color:var(--muted)}label{display:block;font-size:13px;color:var(--muted);margin:12px 0 5px}
+input,textarea{width:100%;background:#07131c;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:11px;font:inherit}
+textarea{min-height:80px}button{background:var(--blue);color:#04111a;border:0;border-radius:8px;padding:10px 14px;font-weight:700;cursor:pointer;margin:8px 6px 0 0}
+button.secondary{background:transparent;border:1px solid var(--line);color:var(--ink)}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#07131c;padding:12px;border-radius:8px;max-height:280px;overflow:auto}
+.bot{padding:12px;border:1px solid var(--line);border-radius:9px;margin:10px 0}.bot strong{display:block}
+.wide{grid-column:1/-1}.status{color:var(--blue);min-height:24px}
+@media(max-width:760px){main{grid-template-columns:1fr}.wide{grid-column:auto}}
+</style></head><body>
+<header><div class="hint">HOOD INTELLIGENCE · HIOP CUSTOMER CONSOLE</div><h1>Hood AI + Your Bots</h1><p>Connect your existing REST bots. Hood AI can discover and use registered read-only tools within your tenant.</p></header>
+<main>
+<section class="wide"><h2>SECURE CUSTOMER SESSION</h2><label for="token">Cognito access token</label><input id="token" type="password" autocomplete="off" placeholder="Paste customer access token for this session only"><p class="hint">Token stays in this page session; it is not saved to browser storage.</p><button id="load" class="secondary">Load my bots</button><span id="status" class="status"></span></section>
+<section><h2>CONNECT A BOT</h2>
+<label>Bot name</label><input id="name" placeholder="Operations assistant">
+<label>HTTPS endpoint</label><input id="endpoint" placeholder="https://bot.example.com/api">
+<label>Read-only capabilities (comma separated)</label><input id="caps" placeholder="read:search, read:status">
+<label>Bot API credential</label><input id="credential" type="password" autocomplete="new-password" placeholder="Stored in AWS Secrets Manager">
+<button id="connect">Connect bot</button>
+</section>
+<section><h2>YOUR CONNECTED BOTS</h2><div id="bots">Authenticate to load your bots.</div></section>
+<section class="wide"><h2>ASK HOOD AI</h2><textarea id="prompt" placeholder="Ask Hood AI to inspect information from one of my connected bots..."></textarea><button id="ask">Ask Hood AI</button><pre id="answer">Hood AI response appears here.</pre></section>
+</main>
+<script>
+const $=id=>document.getElementById(id);const token=()=>$('token').value.trim();
+async function api(path,method='GET',body){const r=await fetch(path,{method,headers:{'Authorization':'Bearer '+token(),'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});const data=await r.json().catch(()=>({detail:r.statusText}));if(!r.ok)throw Error(data.detail||('HTTP '+r.status));return data}
+function say(s){$('status').textContent=s}
+async function load(){const d=await api('/api/bots');$('bots').replaceChildren();if(!d.bots.length){$('bots').textContent='No bots connected yet.';return}
+for(const b of d.bots){const card=document.createElement('div');card.className='bot';const title=document.createElement('strong');title.textContent=b.name+' · '+b.status;const meta=document.createElement('p');meta.textContent=b.connection_type+' · '+b.capabilities.join(', ');const test=document.createElement('button');test.className='secondary';test.textContent='Test connection';test.onclick=async()=>{try{const r=await api('/api/bots/'+encodeURIComponent(b.bot_id)+'/test','POST',{});say('Bot test: '+r.status)}catch(e){say(e.message)}};const remove=document.createElement('button');remove.className='secondary';remove.textContent='Disconnect';remove.onclick=async()=>{if(!confirm('Disconnect this bot?'))return;try{await api('/api/bots/'+encodeURIComponent(b.bot_id),'DELETE');await load()}catch(e){say(e.message)}};card.append(title,meta,test,remove);$('bots').append(card)}}
+$('load').onclick=async()=>{try{await load();say('Bots loaded for authenticated tenant.')}catch(e){say(e.message)}};
+$('connect').onclick=async()=>{try{const body={name:$('name').value,endpoint:$('endpoint').value,capabilities:$('caps').value.split(',').map(x=>x.trim()).filter(Boolean),credential:$('credential').value};const r=await api('/api/bots','POST',body);$('credential').value='';say('Connected '+r.name);await load()}catch(e){say(e.message)}};
+$('ask').onclick=async()=>{try{const r=await api('/api/ai/chat','POST',{request:$('prompt').value});$('answer').textContent=r.response;say('Hood AI completed the request.')}catch(e){$('answer').textContent=e.message;say('Request failed.')}};
+</script></body></html>

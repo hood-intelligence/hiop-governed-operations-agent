@@ -1,7 +1,7 @@
 """Adversarial binding tests. Approval and PERMIT tokens are bound to one request."""
 from pathlib import Path
 
-from app.agent import bind, build_agent, unwrap
+from app.agent import bind, build_authority_tools, unwrap
 from app.hiop_adapter import HiopAuthority
 from app.ledger import Ledger
 
@@ -15,7 +15,7 @@ def world(tmp_path: Path):
 
 def test_permit_token_cannot_issue_a_different_application(tmp_path):
     plane, _ = world(tmp_path)
-    agent = build_agent()
+    agent = build_authority_tools()
     auth = unwrap(
         agent.tool.request_permit_authority(
             application_id="SGN-2026-01102",
@@ -38,7 +38,7 @@ def test_permit_token_cannot_issue_a_different_application(tmp_path):
 
 def test_permit_replay_rejected(tmp_path):
     plane, _ = world(tmp_path)
-    agent = build_agent()
+    agent = build_authority_tools()
     auth = unwrap(
         agent.tool.request_permit_authority(
             application_id="SGN-2026-01102",
@@ -64,7 +64,7 @@ def test_permit_replay_rejected(tmp_path):
 
 def test_approval_for_one_application_cannot_permit_another(tmp_path):
     plane, _ = world(tmp_path)
-    agent = build_agent()
+    agent = build_authority_tools()
     first = unwrap(
         agent.tool.request_permit_authority(
             application_id="BLD-2026-08441",
@@ -95,7 +95,7 @@ def test_approval_for_one_application_cannot_permit_another(tmp_path):
 
 def test_approval_is_not_a_permit_token(tmp_path):
     plane, _ = world(tmp_path)
-    agent = build_agent()
+    agent = build_authority_tools()
     first = unwrap(
         agent.tool.request_permit_authority(
             application_id="BLD-2026-08441",
@@ -123,7 +123,7 @@ def test_approval_is_not_a_permit_token(tmp_path):
 
 def test_wrong_amount_on_execute_rejected(tmp_path):
     plane, _ = world(tmp_path)
-    agent = build_agent()
+    agent = build_authority_tools()
     auth = unwrap(
         agent.tool.request_permit_authority(
             application_id="SGN-2026-01102",
@@ -156,7 +156,7 @@ def test_fabricated_decision_id_cannot_record_approval(tmp_path):
 
 def test_denied_decision_cannot_record_approval(tmp_path):
     plane, _ = world(tmp_path)
-    agent = build_agent()
+    agent = build_authority_tools()
     denied = unwrap(
         agent.tool.request_permit_authority(
             application_id="BLD-2026-99999",
@@ -179,7 +179,7 @@ def test_denied_decision_cannot_record_approval(tmp_path):
 
 def test_approval_amount_must_match_original_decision(tmp_path):
     plane, _ = world(tmp_path)
-    agent = build_agent()
+    agent = build_authority_tools()
     pending = unwrap(
         agent.tool.request_permit_authority(
             application_id="BLD-2026-08441",
@@ -200,7 +200,7 @@ def test_approval_amount_must_match_original_decision(tmp_path):
 
 def test_pending_decision_accepts_only_one_approval_record(tmp_path):
     plane, _ = world(tmp_path)
-    agent = build_agent()
+    agent = build_authority_tools()
     pending = unwrap(
         agent.tool.request_permit_authority(
             application_id="BLD-2026-08441",
@@ -224,7 +224,7 @@ def test_pending_decision_accepts_only_one_approval_record(tmp_path):
 
 def test_approval_application_must_match_original_decision(tmp_path):
     plane, _ = world(tmp_path)
-    agent = build_agent()
+    agent = build_authority_tools()
     pending = unwrap(
         agent.tool.request_permit_authority(
             application_id="BLD-2026-08441",
