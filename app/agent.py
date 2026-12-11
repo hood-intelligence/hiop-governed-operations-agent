@@ -140,26 +140,29 @@ def unwrap(val: Any) -> Any:
 
 
 def run_clerk(request_text: str, approval_id: str | None = None) -> dict[str, Any]:
-    """End-to-end clerk path using Strands-registered tools."""
-    agent = build_agent()
-    inv = unwrap(agent.tool.investigate_permit_application(request_text=request_text))
-    auth = unwrap(
-        agent.tool.request_permit_authority(
-            application_id=inv.get("application_id") or "",
-            amount_cents=int(inv.get("fee_cents") or 0),
-            reason=inv.get("permit_type") or "permit",
-            approval_id=approval_id or "",
-        )
+    """Deterministic governed fixture path; live customer AI uses build_customer_agent()."""
+    inv = ledger().find_application(request_text)
+    application_id = inv.get("application_id") or ""
+    auth = plane().authorize_effect(
+        actor_id=ACTOR_ID,
+        tenant_id=TENANT_ID,
+        customer_id=inv.get("applicant_id") or application_id,
+        customer_tenant=inv.get("tenant_id"),
+        effect="issue_permit",
+        amount_cents=int(inv.get("fee_cents") or 0),
+        approval_id=approval_id,
+        application_id=application_id,
     )
     decision = auth["decision"]
     execution = None
     if decision.get("outcome") == "PERMIT" and decision.get("permit_token"):
-        execution = unwrap(
-            agent.tool.execute_issue_permit(
-                permit_token=decision["permit_token"],
-                application_id=inv.get("application_id") or "",
-                amount_cents=int(inv.get("fee_cents") or 0),
-            )
+        execution = plane().execute(
+            permit_token=decision["permit_token"],
+            effector=lambda: ledger().issue_permit(
+                application_id, int(inv.get("fee_cents") or 0)
+            ),
+            application_id=application_id,
+            amount_cents=int(inv.get("fee_cents") or 0),
         )
     return {
         "request": request_text,
@@ -167,6 +170,6 @@ def run_clerk(request_text: str, approval_id: str | None = None) -> dict[str, An
         "authority": auth,
         "execution": execution,
         "permission_delta": 0,
-        "strands_agent": agent.name,
+        "strands_agent": "hiop-governed-operations-agent-fixture",
         "dispatched": bool(execution and execution.get("dispatched")),
     }
